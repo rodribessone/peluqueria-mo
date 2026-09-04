@@ -258,6 +258,8 @@ export default function BookingModal({ service, onClose }) {
             const allSlots = generateSlots(openTime, closeTime, slotInterval);
             const closeMin = timeToMinutes(closeTime);
             const now = new Date();
+            // Clientes: turnos con al menos 24 h de anticipación. El admin (bloqueos) no tiene ese límite.
+            const minBookable = isBlocking ? now : new Date(now.getTime() + 24 * 60 * 60 * 1000);
             const svcDur = isBlocking ? parseInt(customDuration) : service.duration;
 
             setSlots(allSlots.map(slotTime => {
@@ -269,7 +271,7 @@ export default function BookingModal({ service, onClose }) {
                 const slotDate = new Date(selectedDate);
                 const [sh, sm] = slotTime.split(':').map(Number);
                 slotDate.setHours(sh, sm, 0, 0);
-                if (slotDate < now) return { time: slotTime, occupied: true };
+                if (slotDate < minBookable) return { time: slotTime, occupied: true };
 
                 for (const b of existing) {
                     if (b.status === 'cancelled') continue;

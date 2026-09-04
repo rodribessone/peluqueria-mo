@@ -3,7 +3,7 @@ import Navbar from '../components/Navbar';
 import ServiceCard from '../components/ServiceCard';
 import BookingModal from '../components/BookingModal';
 import Footer from '../components/Footer';
-import { Calendar as CalendarIcon, Filter, Loader2 } from 'lucide-react';
+import { Calendar as CalendarIcon, Filter, Loader2, Clock } from 'lucide-react';
 
 import { API } from '../utils/api';
 
@@ -60,6 +60,10 @@ export default function Appointments() {
                     <p className="text-zinc-500 font-light text-lg max-w-2xl mx-auto">
                         Seleccioná el servicio que estás buscando y elegí el horario que mejor te quede.
                     </p>
+                    <div className="mt-6 inline-flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium px-4 py-2.5 rounded-full">
+                        <Clock size={15} className="shrink-0" />
+                        Los turnos se reservan con al menos <strong>24 horas de anticipación</strong>.
+                    </div>
                 </div>
             </div>
 

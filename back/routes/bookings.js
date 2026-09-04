@@ -64,8 +64,16 @@ router.post('/', async (req, res) => {
         const startTime = arToUTC(dateStr, time);
         const endTime = new Date(startTime.getTime() + serviceDuration * 60 * 1000);
 
-        if (startTime < new Date())
-            return res.status(400).json({ message: 'No podés reservar un turno en el pasado.' });
+        if (status === 'blocked' || isAdmin) {
+            // El admin (bloqueos o carga manual) solo no puede usar el pasado
+            if (startTime < new Date())
+                return res.status(400).json({ message: 'No podés reservar un turno en el pasado.' });
+        } else {
+            // Clientes: al menos 24 horas de anticipación
+            const minBookable = new Date(Date.now() + 24 * 60 * 60 * 1000);
+            if (startTime < minBookable)
+                return res.status(400).json({ message: 'Los turnos deben reservarse con al menos 24 horas de anticipación.' });
+        }
 
         const overlap = await Booking.findOne({
             status: { $ne: 'cancelled' },
