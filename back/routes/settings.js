@@ -7,7 +7,9 @@ const router = express.Router();
 const DEFAULT = {
     key: 'main',
     openTime: '08:00',
-    closeTime: '19:00',
+    breakStart: '11:30',
+    breakEnd: '13:00',
+    closeTime: '19:30',
     slotInterval: 30,
     workDays: [1, 2, 3, 4, 5, 6],
     salonPhone: '+54 9 2337 403819',

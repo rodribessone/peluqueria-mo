@@ -187,7 +187,7 @@ export default function Admin() {
     const [cancelling, setCancelling] = useState(false);
 
     // Settings de horario
-    const [siteSettings, setSiteSettings] = useState({ openTime: '08:00', closeTime: '19:00', slotInterval: 30, workDays: [1, 2, 3, 4, 5, 6] });
+    const [siteSettings, setSiteSettings] = useState({ openTime: '08:00', breakStart: '11:30', breakEnd: '13:00', closeTime: '19:30', slotInterval: 30, workDays: [1, 2, 3, 4, 5, 6] });
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [savingSettings, setSavingSettings] = useState(false);
     const [settingsSaved, setSettingsSaved] = useState(false);
@@ -205,7 +205,14 @@ export default function Admin() {
         try { setLoadingProducts(true); const res = await fetch(`${API}/api/products?all=true`); const data = await res.json(); setProducts(Array.isArray(data) ? data : []); } catch { } finally { setLoadingProducts(false); }
     };
     const fetchSettings = async () => {
-        try { const res = await fetch(`${API}/api/settings`); const data = await res.json(); setSiteSettings(data); setSettingsForm(data); } catch { }
+        try {
+            const res = await fetch(`${API}/api/settings`);
+            const data = await res.json();
+            // Mezclamos sobre los defaults de turno partido: si el documento guardado
+            // es viejo (sin breakStart/breakEnd), igual mostramos los campos cargados.
+            const merged = { openTime: '08:00', breakStart: '11:30', breakEnd: '13:00', closeTime: '19:30', slotInterval: 30, workDays: [1, 2, 3, 4, 5, 6], ...data };
+            setSiteSettings(merged); setSettingsForm(merged);
+        } catch { }
     };
 
     const handleLogout = () => { removeToken(); navigate('/login'); };
@@ -568,23 +575,44 @@ export default function Admin() {
                     </button>
                     {settingsOpen && settingsForm && (
                         <div className="px-6 pb-6 space-y-6 border-t border-zinc-50">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
-                                {/* Hora apertura */}
-                                <div>
-                                    <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Apertura</label>
-                                    <input type="time" value={settingsForm.openTime}
-                                        onChange={e => setSettingsForm(f => ({ ...f, openTime: e.target.value }))}
-                                        className="w-full px-4 py-3 border border-zinc-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-400 outline-none" />
-                                </div>
-                                {/* Hora cierre */}
-                                <div>
-                                    <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Cierre</label>
-                                    <input type="time" value={settingsForm.closeTime}
-                                        onChange={e => setSettingsForm(f => ({ ...f, closeTime: e.target.value }))}
-                                        className="w-full px-4 py-3 border border-zinc-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-400 outline-none" />
+                            <div className="pt-4 space-y-4">
+                                <p className="text-xs text-zinc-400 leading-relaxed">
+                                    <strong className="text-zinc-500">Turno partido:</strong> configurá la mañana y la tarde por separado.
+                                    El <strong>"último turno"</strong> es la última hora en que una clienta puede <em>empezar</em> un servicio.
+                                    Dejá vacíos los campos de la tarde para atender en jornada continua (sin corte de mediodía).
+                                </p>
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    {/* Mañana: abre */}
+                                    <div>
+                                        <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Abre (mañana)</label>
+                                        <input type="time" value={settingsForm.openTime || ''}
+                                            onChange={e => setSettingsForm(f => ({ ...f, openTime: e.target.value }))}
+                                            className="w-full px-4 py-3 border border-zinc-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-400 outline-none" />
+                                    </div>
+                                    {/* Mañana: último turno (= inicio del descanso) */}
+                                    <div>
+                                        <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Último turno mañana</label>
+                                        <input type="time" value={settingsForm.breakStart || ''}
+                                            onChange={e => setSettingsForm(f => ({ ...f, breakStart: e.target.value }))}
+                                            className="w-full px-4 py-3 border border-zinc-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-400 outline-none" />
+                                    </div>
+                                    {/* Tarde: abre (= fin del descanso) */}
+                                    <div>
+                                        <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Abre (tarde)</label>
+                                        <input type="time" value={settingsForm.breakEnd || ''}
+                                            onChange={e => setSettingsForm(f => ({ ...f, breakEnd: e.target.value }))}
+                                            className="w-full px-4 py-3 border border-zinc-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-400 outline-none" />
+                                    </div>
+                                    {/* Tarde: último turno (= cierre) */}
+                                    <div>
+                                        <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Último turno tarde</label>
+                                        <input type="time" value={settingsForm.closeTime || ''}
+                                            onChange={e => setSettingsForm(f => ({ ...f, closeTime: e.target.value }))}
+                                            className="w-full px-4 py-3 border border-zinc-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-400 outline-none" />
+                                    </div>
                                 </div>
                                 {/* Intervalo de slots */}
-                                <div>
+                                <div className="max-w-xs">
                                     <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Intervalo entre turnos</label>
                                     <select value={settingsForm.slotInterval}
                                         onChange={e => setSettingsForm(f => ({ ...f, slotInterval: Number(e.target.value) }))}

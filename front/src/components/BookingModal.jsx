@@ -203,8 +203,63 @@ function BlockSuccessScreen({ booking, onClose }) {
     );
 }
 
+// ── Aviso de mudanza (local de América) ───────────────────────────────────────
+// La peluquería cierra en América por mudanza. Mientras esto esté en `true`:
+//   • al abrir la reserva, la clienta ve un aviso general (botón "Aceptar").
+//   • antes de confirmar un turno del CUTOFF en adelante, ve un segundo aviso
+//     de que el local va a estar cerrado (puede reservar igual si quiere).
+// Cuando ya no haga falta avisar, poné RELOCATION_NOTICE en false.
+const RELOCATION_NOTICE = true;
+const RELOCATION_CUTOFF = '2027-01-01'; // formato YYYY-MM-DD (hora local AR)
+const RELOCATION_CUTOFF_LABEL = '1 de enero';
+
+// Cartel de mudanza — variante 'intro' (al abrir) o 'final' (antes de confirmar)
+function RelocationNotice({ variant, onAccept, onCancel }) {
+    const isFinal = variant === 'final';
+    return (
+        <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        >
+            <motion.div
+                initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.92, opacity: 0 }}
+                className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden"
+            >
+                <div className="bg-amber-500 p-5 flex items-center gap-3 text-white">
+                    <AlertTriangle size={24} className="shrink-0" />
+                    <h3 className="text-lg font-serif font-bold">{isFinal ? 'Antes de confirmar' : 'Aviso importante'}</h3>
+                </div>
+                <div className="p-6 space-y-3 text-sm text-zinc-600 leading-relaxed">
+                    {isFinal ? (
+                        <>
+                            <p>Te recordamos que <strong>a partir del {RELOCATION_CUTOFF_LABEL}</strong> la peluquería de <strong>América</strong> permanece <strong>cerrada por mudanza</strong>.</p>
+                            <p>Si reservás y te acercás al local, lo vas a encontrar cerrado y no vamos a poder realizarte el servicio.</p>
+                            <p className="font-medium text-zinc-700">¿Querés reservar de todos modos?</p>
+                        </>
+                    ) : (
+                        <>
+                            <p><strong>A partir del {RELOCATION_CUTOFF_LABEL}</strong> no se realizan más trabajos en <strong>América</strong> por mudanza.</p>
+                            <p>Cualquier turno que reserves de esa fecha en adelante <strong>no será considerado</strong>.</p>
+                        </>
+                    )}
+                </div>
+                <div className="p-5 pt-0 flex gap-3 justify-end">
+                    {isFinal && (
+                        <button onClick={onCancel} className="px-4 py-2.5 rounded-lg text-sm font-semibold text-zinc-500 hover:bg-zinc-100 transition-colors">
+                            No, cancelar
+                        </button>
+                    )}
+                    <button onClick={onAccept} className="px-5 py-2.5 rounded-lg text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 shadow-sm transition-colors">
+                        {isFinal ? 'Reservar igual' : 'Aceptar'}
+                    </button>
+                </div>
+            </motion.div>
+        </motion.div>
+    );
+}
+
 // ── Modal Principal ───────────────────────────────────────────────────────────
-const DEFAULT_SETTINGS = { openTime: '08:00', closeTime: '19:00', slotInterval: 30, workDays: [1, 2, 3, 4, 5, 6] };
+const DEFAULT_SETTINGS = { openTime: '08:00', breakStart: '11:30', breakEnd: '13:00', closeTime: '19:30', slotInterval: 30, workDays: [1, 2, 3, 4, 5, 6] };
 const DAY_NAMES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
 export default function BookingModal({ service, onClose }) {
@@ -221,6 +276,8 @@ export default function BookingModal({ service, onClose }) {
     const [dayError, setDayError] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
     const [confirmedBooking, setConfirmedBooking] = useState(null);
+    const [noticeAck, setNoticeAck] = useState(false);      // aviso de mudanza aceptado
+    const [showFinalWarning, setShowFinalWarning] = useState(false); // 2º aviso antes de confirmar
 
     const isBlocking = service.id === 999;
     // Minutos entre apertura y cierre — duración de un bloqueo de día completo
@@ -233,7 +290,9 @@ export default function BookingModal({ service, onClose }) {
     useEffect(() => {
         fetch(`${API}/api/settings`)
             .then(r => r.json())
-            .then(d => { setSiteSettings(d); setSettingsLoaded(true); })
+            // Mezclamos sobre los defaults: si el documento guardado no trae los
+            // campos de descanso (breakStart/breakEnd), igual tomamos los nuestros.
+            .then(d => { setSiteSettings({ ...DEFAULT_SETTINGS, ...d }); setSettingsLoaded(true); })
             .catch(() => setSettingsLoaded(true)); // si falla, usamos defaults
     }, []);
 
@@ -254,19 +313,26 @@ export default function BookingModal({ service, onClose }) {
             const dateStr = `${y}-${m}-${d}`;
             const res = await fetch(`${API}/api/bookings?date=${dateStr}`);
             const existing = await res.json();
-            const { openTime, closeTime, slotInterval } = settings;
+            const { openTime, closeTime, slotInterval, breakStart, breakEnd } = settings;
+            // generateSlots arranca en openTime y termina en closeTime: por eso el
+            // último horario que se ofrece como INICIO es closeTime (ej: 19:30).
             const allSlots = generateSlots(openTime, closeTime, slotInterval);
-            const closeMin = timeToMinutes(closeTime);
             const now = new Date();
             // Clientes: turnos con al menos 24 h de anticipación. El admin (bloqueos) no tiene ese límite.
             const minBookable = isBlocking ? now : new Date(now.getTime() + 24 * 60 * 60 * 1000);
             const svcDur = isBlocking ? parseInt(customDuration) : service.duration;
+            // Turno partido: no se ofrecen horarios de inicio DENTRO del descanso.
+            // breakStart (ej: 11:30) sigue disponible como último turno de la mañana;
+            // breakEnd (ej: 13:00) es el primero de la tarde.
+            const bStartMin = breakStart ? timeToMinutes(breakStart) : null;
+            const bEndMin = breakEnd ? timeToMinutes(breakEnd) : null;
+            const inBreak = (m) => bStartMin !== null && bEndMin !== null && m > bStartMin && m < bEndMin;
 
             setSlots(allSlots.map(slotTime => {
                 const slotStart = timeToMinutes(slotTime);
                 const slotEnd = slotStart + svcDur;
 
-                if (slotEnd > closeMin) return null;
+                if (inBreak(slotStart)) return null;
 
                 const slotDate = new Date(selectedDate);
                 const [sh, sm] = slotTime.split(':').map(Number);
@@ -369,6 +435,26 @@ export default function BookingModal({ service, onClose }) {
     const displayStart = (isBlocking && fullDay) ? siteSettings.openTime : time;
     const displayEnd = (isBlocking && fullDay) ? siteSettings.closeTime : endTimePreview;
     const isSuccess = step === 'success' || step === 'blockSuccess';
+
+    // ── Aviso de mudanza ──────────────────────────────────────────────────────
+    // ¿La fecha elegida cae en el CUTOFF o después? (compara strings YYYY-MM-DD)
+    const dateIsAfterCutoff = (() => {
+        if (!date) return false;
+        const y = date.getFullYear();
+        const mo = String(date.getMonth() + 1).padStart(2, '0');
+        const dy = String(date.getDate()).padStart(2, '0');
+        return `${y}-${mo}-${dy}` >= RELOCATION_CUTOFF;
+    })();
+    // 1er aviso: al abrir la reserva de una clienta (no en bloqueos del admin)
+    const showIntroNotice = RELOCATION_NOTICE && !isBlocking && !isSuccess && !noticeAck;
+    // 2º aviso: antes de confirmar, solo para turnos del CUTOFF en adelante
+    const finalWarningActive = RELOCATION_NOTICE && !isBlocking && dateIsAfterCutoff;
+
+    // Click en "Confirmar Reserva": si el turno cae en la mudanza, avisamos antes
+    const handleConfirmClick = () => {
+        if (finalWarningActive) { setShowFinalWarning(true); return; }
+        handleSubmit();
+    };
 
     return (
         <AnimatePresence>
@@ -586,7 +672,7 @@ export default function BookingModal({ service, onClose }) {
                                         Siguiente <ChevronRight size={16} />
                                     </button>
                                 ) : (
-                                    <button type="button" onClick={handleSubmit} disabled={submitting}
+                                    <button type="button" onClick={handleConfirmClick} disabled={submitting}
                                         className={`${isBlocking ? 'bg-zinc-700 hover:bg-zinc-800' : 'bg-green-500 hover:bg-green-600'} text-white font-bold py-3 px-8 rounded-lg transition-all flex items-center gap-2 shadow-lg disabled:opacity-60`}>
                                         {submitting
                                             ? <><div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" /> Reservando...</>
@@ -598,6 +684,20 @@ export default function BookingModal({ service, onClose }) {
                         </>
                     )}
                 </motion.div>
+
+                {/* Avisos de mudanza (local de América) */}
+                <AnimatePresence>
+                    {showIntroNotice && (
+                        <RelocationNotice variant="intro" onAccept={() => setNoticeAck(true)} />
+                    )}
+                    {showFinalWarning && (
+                        <RelocationNotice
+                            variant="final"
+                            onAccept={() => { setShowFinalWarning(false); handleSubmit(); }}
+                            onCancel={() => setShowFinalWarning(false)}
+                        />
+                    )}
+                </AnimatePresence>
             </div>
         </AnimatePresence>
     );
